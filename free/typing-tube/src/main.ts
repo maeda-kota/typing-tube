@@ -4,6 +4,7 @@ import { buildChart, cloudEnabled, listSharedCharts } from './cloud';
 import { h } from './dom';
 import { showEditor } from './editor';
 import { showPlay } from './play';
+import { matchesQuery } from './search';
 import { deleteChart, downloadChart, loadCharts, newId, parseChartJson, saveChart } from './storage';
 import type { ImportRules } from './transform';
 
@@ -69,36 +70,82 @@ function sharedSection(): HTMLElement {
   );
 }
 
+// 曲リストのうち、まだこのブラウザに譜面を保存していない曲。保存済みかどうかは動画 ID で見る。
 function catalogSection(): HTMLElement {
+  const count = h('span', { class: 'hint' });
   const list = h('ul', { class: 'charts' }, h('li', {}, '読み込み中...'));
-  void loadCatalog().then((songs) => {
-    const charts = loadCharts();
+  const search = h('input', { type: 'search', placeholder: '曲名やアーティスト名で検索' });
+  let songs: CatalogSong[] = [];
+  const render = () => {
+    const saved = new Set(loadCharts().map((c) => c.videoId));
+    const unsaved = songs.filter((s) => !saved.has(s.videoId));
+    const shown = unsaved.filter((s) => matchesQuery(search.value, s.title, ...s.artists));
+    count.textContent = search.value.trim() ? ` ${shown.length} / ${unsaved.length} 曲` : ` ${unsaved.length} 曲`;
+    if (shown.length === 0) {
+      return list.replaceChildren(h('li', {}, unsaved.length === 0 ? 'すべての曲を登録済みです。' : '見つかりませんでした。'));
+    }
     list.replaceChildren(
-      ...songs.map((s) => {
-        const saved = charts.find((c) => c.videoId === s.videoId);
-        return h('li', {},
-          h('span', { class: 'chart-title' }, `${s.title}`, h('span', { class: 'hint' }, ` ${s.artists[0]} / ${s.kind}`)),
-          saved
-            ? h('button', { class: 'primary', onclick: () => showPlay(root, saved, showList) }, '遊ぶ')
-            : h('button', {
-                onclick: () =>
-                  showEditor(
-                    root,
-                    { id: newId(), title: `${s.title} / ${s.artists[0]}`, videoId: s.videoId, offset: 0, lines: [] },
-                    showList,
-                    { track: s.title, artists: s.artists, rules: s.rules },
-                  ),
-              }, '歌詞を取得して準備'),
-        );
-      }),
+      ...shown.map((s) =>
+        h('li', {},
+          h('span', { class: 'chart-title' }, s.title, h('span', { class: 'hint' }, ` ${s.artists[0]} / ${s.kind}`)),
+          h('button', {
+            onclick: () =>
+              showEditor(
+                root,
+                { id: newId(), title: `${s.title} / ${s.artists[0]}`, videoId: s.videoId, offset: 0, lines: [] },
+                showList,
+                { track: s.title, artists: s.artists, rules: s.rules },
+              ),
+          }, '歌詞を取得して準備'),
+        ),
+      ),
     );
+  };
+  search.addEventListener('input', render);
+  void loadCatalog().then((loaded) => {
+    songs = loaded;
+    render();
   });
-  return h('details', { class: 'catalog' },
-    h('summary', {}, '曲リスト (新しい学校のリーダーズ)'),
+  return h('details', { class: 'catalog unregistered' },
+    h('summary', {}, 'まだ登録していない曲', count),
     h('p', { class: 'hint' },
-      '歌詞はこのサイトには含まれていません。「歌詞を取得して準備」を押すと、ブラウザが LRCLIB から同期歌詞を探し、選んだ歌詞でこのブラウザの中に譜面を作ります。'),
+      '歌詞はこのサイトには含まれていません。「歌詞を取得して準備」を押すと、ブラウザが LRCLIB から同期歌詞を探し、選んだ歌詞でこのブラウザの中に譜面を作ります。保存した曲はこの一覧から外れます。'),
+    search,
     list,
   );
+}
+
+// 保存した譜面の一覧。検索欄で曲名を絞り込める。
+function savedSection(): HTMLElement {
+  const charts = loadCharts();
+  if (charts.length === 0) return h('section', {}, h('h2', {}, '保存した譜面'), h('p', {}, '譜面がまだありません。'));
+  const search = h('input', { type: 'search', placeholder: '保存した譜面を検索' });
+  const count = h('span', { class: 'hint' });
+  const list = h('ul', { class: 'charts' });
+  const render = () => {
+    const shown = charts.filter((c) => matchesQuery(search.value, c.title));
+    count.textContent = search.value.trim() ? ` ${shown.length} / ${charts.length} 件` : ` ${charts.length} 件`;
+    if (shown.length === 0) return list.replaceChildren(h('li', {}, '見つかりませんでした。'));
+    list.replaceChildren(
+      ...shown.map((c) =>
+        h('li', {},
+          h('span', { class: 'chart-title' }, c.title),
+          h('button', { class: 'primary', onclick: () => showPlay(root, c, showList) }, '遊ぶ'),
+          h('button', { onclick: () => showEditor(root, c, showList) }, '編集'),
+          h('button', { onclick: () => downloadChart(c) }, 'JSON 保存'),
+          h('button', { onclick: () => {
+            if (confirm(`「${c.title}」を消しますか？`)) {
+              deleteChart(c.id);
+              showList();
+            }
+          } }, '削除'),
+        ),
+      ),
+    );
+  };
+  search.addEventListener('input', render);
+  render();
+  return h('section', {}, h('h2', {}, '保存した譜面', count), search, list);
 }
 
 async function addSample(): Promise<void> {
@@ -126,7 +173,6 @@ function importJson(): void {
 }
 
 function showList(): void {
-  const charts = loadCharts();
   root.replaceChildren(
     h('section', { class: 'list' },
       h('h1', {}, '歌詞タイピング'),
@@ -138,25 +184,7 @@ function showList(): void {
       ),
       cloudEnabled && sharedSection(),
       catalogSection(),
-      h('h2', {}, '保存した譜面'),
-      charts.length === 0
-        ? h('p', {}, '譜面がまだありません。')
-        : h('ul', { class: 'charts' },
-            charts.map((c) =>
-              h('li', {},
-                h('span', { class: 'chart-title' }, c.title),
-                h('button', { class: 'primary', onclick: () => showPlay(root, c, showList) }, '遊ぶ'),
-                h('button', { onclick: () => showEditor(root, c, showList) }, '編集'),
-                h('button', { onclick: () => downloadChart(c) }, 'JSON 保存'),
-                h('button', { onclick: () => {
-                  if (confirm(`「${c.title}」を消しますか？`)) {
-                    deleteChart(c.id);
-                    showList();
-                  }
-                } }, '削除'),
-              ),
-            ),
-          ),
+      savedSection(),
     ),
   );
 }
