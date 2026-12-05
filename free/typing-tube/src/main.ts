@@ -5,6 +5,7 @@ import { h } from './dom';
 import { showEditor } from './editor';
 import { showPlay } from './play';
 import { matchesQuery } from './search';
+import { currentAccount, signInWithGoogle, signOut, syncCharts, type Account } from './sync';
 import { deleteChart, downloadChart, loadCharts, newId, parseChartJson, saveChart } from './storage';
 import type { ImportRules } from './transform';
 
@@ -148,6 +149,56 @@ function savedSection(): HTMLElement {
   return h('section', {}, h('h2', {}, '保存した譜面', count), search, list);
 }
 
+// Google のログイン状態と同期の状況。ログインすると、保存した譜面を本人だけが読める場所に置いて PC 間で同期する
+let account: Account | null = null;
+let syncStatus = '';
+
+// 一覧を表示しているときだけ描き直す。編集中や演奏中の画面は消さない
+function refreshList(): void {
+  if (root.querySelector('.list')) showList();
+}
+
+async function runSync(): Promise<void> {
+  syncStatus = '同期しています...';
+  refreshList();
+  try {
+    await syncCharts();
+    syncStatus = '同期しました。';
+  } catch (err) {
+    syncStatus = `同期できませんでした: ${(err as Error).message}`;
+  }
+  refreshList();
+}
+
+function accountSection(): HTMLElement {
+  if (account) {
+    return h('div', { class: 'account' },
+      h('span', {}, `${account.name} でログイン中。保存した譜面はほかの PC と同期されます。`, h('span', { class: 'hint' }, ` ${syncStatus}`)),
+      h('button', { onclick: () => void runSync() }, '今すぐ同期'),
+      h('button', { onclick: async () => {
+        await signOut();
+        account = null;
+        syncStatus = '';
+        showList();
+      } }, 'ログアウト'),
+    );
+  }
+  const status = h('span', { class: 'hint' }, syncStatus);
+  return h('div', { class: 'account' },
+    h('span', {}, 'Google でログインすると、保存した譜面をほかの PC でも使えます。譜面はあなただけが読める場所に保存されます。', status),
+    h('button', { onclick: async () => {
+      status.textContent = ' ログインしています...';
+      try {
+        account = await signInWithGoogle();
+        if (account) await runSync();
+        else showList();
+      } catch (err) {
+        status.textContent = ` ログインできませんでした: ${(err as Error).message}`;
+      }
+    } }, 'Google でログイン'),
+  );
+}
+
 async function addSample(): Promise<void> {
   const res = await fetch(`${import.meta.env.BASE_URL}samples/sample.json`);
   saveChart(parseChartJson(await res.text()));
@@ -176,12 +227,13 @@ function showList(): void {
   root.replaceChildren(
     h('section', { class: 'list' },
       h('h1', {}, '歌詞タイピング'),
-      h('p', { class: 'hint' }, 'YouTube の動画を流しながら、歌詞をローマ字で打つゲームです。譜面はこのブラウザにだけ保存されます。'),
+      h('p', { class: 'hint' }, 'YouTube の動画を流しながら、歌詞をローマ字で打つゲームです。譜面はこのブラウザに保存されます。'),
       h('div', { class: 'buttons' },
         h('button', { class: 'primary', onclick: () => showEditor(root, null, showList) }, '譜面を作る'),
         h('button', { onclick: importJson }, 'JSON を読み込む'),
         h('button', { onclick: addSample }, 'サンプルを追加'),
       ),
+      cloudEnabled && accountSection(),
       cloudEnabled && sharedSection(),
       catalogSection(),
       savedSection(),
@@ -190,3 +242,12 @@ function showList(): void {
 }
 
 showList();
+// 前回 Google でログインしていれば、開いたときに同期する
+if (cloudEnabled) {
+  void currentAccount()
+    .then((a) => {
+      account = a;
+      if (a) void runSync();
+    })
+    .catch((err: Error) => console.warn('ログイン状態を確認できませんでした', err));
+}

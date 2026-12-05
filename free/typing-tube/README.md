@@ -1,6 +1,6 @@
 # 歌詞タイピング
 
-YouTube の動画を流しながら、歌詞をローマ字で打つタイピングゲームです。登録やログインはなく、譜面はブラウザの localStorage に保存されます。
+YouTube の動画を流しながら、歌詞をローマ字で打つタイピングゲームです。譜面はブラウザの localStorage に保存されます。Google でログインすると、保存した譜面を本人だけが読める Firestore の場所に置き、ほかの PC と同期します。
 
 ## 遊び方
 
@@ -42,6 +42,16 @@ npm run build   # dist に出力
 ```
 
 `npm run dev` と `npm run build` は、kuromoji のブラウザ向けビルドと辞書(約 18MB)を `public/` にコピーしてから動きます。
+
+## PC 間の同期
+
+Google でログインしていると、譜面を保存・削除するたびに Firestore の `users/{uid}/charts` にも反映し、ページを開いたときと「今すぐ同期」を押したときに手元と合わせます。同じ譜面が両方にあれば、最後に保存した方を残します。ログアウト中に消した譜面は、次に同期したときクラウドからも消します。歌詞を含むので、`firestore.rules` で本人以外は読み書きできないようにしています。
+
+使うには、Firebase コンソールで次の設定が要ります。
+
+1. Authentication → ログイン方法で Google を有効にする。
+2. Authentication → 設定 → 承認済みドメインに、公開先のドメイン (GitHub Pages なら `<ユーザー名>.github.io`) を加える。
+3. `firestore.rules` をデプロイする (コンソールのルール画面に貼るか、`firebase deploy --only firestore:rules`)。
 
 ## GitHub Pages への公開
 

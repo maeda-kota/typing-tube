@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// みんなの譜面 (charts) と成績 (scores) のルール。
+// みんなの譜面 (charts)、成績 (scores)、個人の譜面 (users/{uid}/charts) のルール。
 // 読み取りは誰でもでき、書き込みは匿名ログイン済みの人だけができる。
 // 歌詞を置けないよう、文字列は曲名・動画 ID・ニックネームだけに絞り、長さも制限する。
 service cloud.firestore {
@@ -25,6 +25,14 @@ service cloud.firestore {
       // 上書きと削除は、共有した本人だけ
       allow update: if request.auth != null && resource.data.uid == request.auth.uid && isChart(request.resource.data);
       allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
+    // Google でログインした人が、自分の譜面を PC 間で同期する場所。歌詞を含むので、本人以外は読み書きできない
+    match /users/{uid}/charts/{id} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.id == id
+        && request.resource.data.lines is list && request.resource.data.lines.size() <= 2000;
     }
 
     match /scores/{id} {

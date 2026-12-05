@@ -16,4 +16,5 @@ export interface Chart {
   lrclibId?: number; // 取り込んだ LRCLIB の歌詞 ID。共有するときに使う
   rules?: ImportRules; // 取り込んだときにかけた整形
   sharedId?: string; // みんなの譜面に共有した、または共有から取り込んだときの ID
+  updatedAt?: number; // 最後に保存した時刻 (ミリ秒)。PC 間の同期で新しい方を選ぶのに使う
 }

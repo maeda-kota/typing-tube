@@ -30,23 +30,38 @@ export interface Score {
 export const cloudEnabled = firebaseConfig !== null;
 
 type Firestore = typeof import('firebase/firestore');
-let ready: Promise<{ fs: Firestore; db: import('firebase/firestore').Firestore; uid: string }> | null = null;
+type AuthModule = typeof import('firebase/auth');
+export interface FirebaseHandles {
+  fs: Firestore;
+  db: import('firebase/firestore').Firestore;
+  authMod: AuthModule;
+  auth: import('firebase/auth').Auth;
+}
+let ready: Promise<FirebaseHandles> | null = null;
 
-// 初めて使うときだけ Firebase を読み込み、匿名ログインする
-function connect() {
+// 初めて使うときだけ Firebase を読み込む。前回 Google でログインしていれば、その状態に戻るまで待つ
+export function firebase(): Promise<FirebaseHandles> {
   if (!firebaseConfig) return Promise.reject(new Error('Firebase が設定されていません'));
   ready ??= (async () => {
-    const [{ initializeApp }, auth, fs] = await Promise.all([
+    const [{ initializeApp }, authMod, fs] = await Promise.all([
       import('firebase/app'),
       import('firebase/auth'),
       import('firebase/firestore'),
     ]);
     const app = initializeApp(firebaseConfig!);
-    const cred = await auth.signInAnonymously(auth.getAuth(app));
-    return { fs, db: fs.getFirestore(app), uid: cred.user.uid };
+    const auth = authMod.getAuth(app);
+    await auth.authStateReady();
+    return { fs, db: fs.getFirestore(app), authMod, auth };
   })();
   ready.catch(() => (ready = null));
   return ready;
+}
+
+// ログインしていなければ匿名でログインしてから、Firestore と uid を返す
+async function connect() {
+  const { fs, db, auth, authMod } = await firebase();
+  if (!auth.currentUser) await authMod.signInAnonymously(auth);
+  return { fs, db, uid: auth.currentUser!.uid };
 }
 
 export async function listSharedCharts(): Promise<SharedChart[]> {
