@@ -71,6 +71,7 @@ input, textarea {
 .play-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .message { text-align: center; font-size: 1.2em; min-height: 1.6em; margin: 8px 0; color: var(--accent); }
 .board { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; text-align: center; }
+.board:focus { outline: none; }
 .lyric { font-size: 1.4em; min-height: 1.5em; }
 .kana { font-size: 1.2em; min-height: 1.4em; margin-top: 6px; }
 .romaji { font-family: ui-monospace, monospace; font-size: 1.4em; min-height: 1.5em; margin-top: 6px; letter-spacing: 0.05em; overflow-wrap: anywhere; }

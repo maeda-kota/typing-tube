@@ -16,13 +16,15 @@ export function showPlay(root: HTMLElement, chart: Chart, onExit: () => void): v
   const next = h('div', { class: 'next' });
   const stats = h('div', { class: 'stats' });
   const skipHint = h('div', { class: 'skip-hint' });
+  // 打鍵はページ全体で受け取るので、フォーカスを置いておく先として使う
+  const board = h('div', { class: 'board', tabIndex: -1 }, lyric, kana, romaji, h('div', { class: 'bar' }, bar), next, skipHint);
 
   root.replaceChildren(
     h('section', { class: 'play' },
       h('div', { class: 'play-head' }, h('h2', {}, chart.title), h('span', { class: 'hint' }, 'Esc で中断')),
       video,
       message,
-      h('div', { class: 'board' }, lyric, kana, romaji, h('div', { class: 'bar' }, bar), next, skipHint),
+      board,
       stats,
     ),
   );
@@ -31,15 +33,31 @@ export function showPlay(root: HTMLElement, chart: Chart, onExit: () => void): v
   let started = false;
   let finished = false;
   let raf = 0;
+  let shownLine = -1; // 最後に描いた行。行が変わったらミスの赤色を消す
+
+  const focusBoard = () => {
+    if (!finished && document.activeElement !== board) board.focus({ preventScroll: true });
+  };
+
+  // 動画(iframe)などにフォーカスが移ると打鍵が届かなくなるので、すぐ取り戻す
+  const onBlur = () => setTimeout(focusBoard, 0);
+
+  const clearMiss = () => romaji.classList.remove('shake');
 
   const cleanup = () => {
     cancelAnimationFrame(raf);
     window.removeEventListener('keydown', onKey);
+    window.removeEventListener('blur', onBlur);
     clock?.destroy();
   };
 
   const render = (t: number) => {
     const line = game.line;
+    if (game.current !== shownLine) {
+      shownLine = game.current;
+      clearMiss();
+      if (started) focusBoard();
+    }
     if (line?.matcher) {
       const k = line.matcher.kanaDisplay();
       const r = line.matcher.display();
@@ -95,6 +113,7 @@ export function showPlay(root: HTMLElement, chart: Chart, onExit: () => void): v
         e.preventDefault();
         started = true;
         message.textContent = '';
+        focusBoard();
         clock.play();
         raf = requestAnimationFrame(loop);
       }
@@ -107,6 +126,7 @@ export function showPlay(root: HTMLElement, chart: Chart, onExit: () => void): v
       if (target !== null) {
         clock.seek(target);
         game.update(target);
+        clearMiss();
         render(target);
       }
       return;
@@ -118,6 +138,7 @@ export function showPlay(root: HTMLElement, chart: Chart, onExit: () => void): v
       if (target !== null) {
         clock.seek(target);
         game.rewind(target);
+        clearMiss();
         render(target);
       }
       return;
@@ -133,6 +154,8 @@ export function showPlay(root: HTMLElement, chart: Chart, onExit: () => void): v
     render(clock.time());
   }
   window.addEventListener('keydown', onKey);
+  window.addEventListener('blur', onBlur);
+  focusBoard();
 
   const ready = (c: Clock) => {
     clock = c;
