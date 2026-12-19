@@ -88,18 +88,66 @@ function shortenLongVowels(s: string): string {
   return s.replace(/ou/g, 'o').replace(/uu/g, 'u').replace(/oo/g, 'o').replace(/ii/g, 'i').replace(/aa/g, 'a').replace(/ee/g, 'e');
 }
 
-// 検索に使うローマ字表記の候補を、見つかりやすい順に返す。
-// 語ごとに空白で区切る書き方と詰める書き方、長音をそのまま書く書き方と短く書く書き方を組み合わせる。
-export function romajiCandidates(tokens: ReadToken[]): string[] {
-  const words = tokens.map(tokenRomaji).map((w) => w.trim()).filter((w) => w);
-  if (words.length === 0) return [];
-  const spaced = words.join(' ').replace(/\s+/g, ' ');
-  const joined = words.join('').replace(/\s+/g, ' ');
-  const list = [spaced, joined, shortenLongVowels(spaced), shortenLongVowels(joined)];
-  return [...new Set(list)].filter((s) => isAlphabetOnly(s));
+// 曲名全体のローマ字表記。語ごとに空白で区切る (夜に駆ける → yoru ni kakeru)
+export function romajiTitle(tokens: ReadToken[]): string {
+  return tokens.map(tokenRomaji).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+// LRCLIB は単語単位でしか一致を見ないので、曲名を単語に分けて1語ずつ検索に使う。
+// 助詞と1文字の語は、ほかの曲にも多く出てくるので除く。長音を短く書いた形も加える。
+export function romajiSearchWords(tokens: ReadToken[]): string[] {
+  const words = tokens
+    .filter((t) => t.pos !== '助詞')
+    .flatMap((t) => tokenRomaji(t).split(/\s+/))
+    .map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    .filter((w) => w.length >= 2);
+  return [...new Set(words.flatMap((w) => [w, shortenLongVowels(w)]))];
 }
 
 // 英字と数字と記号だけでできているか。日本語が残っているものはローマ字検索に使わない
 export function isAlphabetOnly(s: string): boolean {
   return /^[\x20-\x7e]+$/.test(s.normalize('NFKC'));
+}
+
+// 表記の揺れをそろえて比べられる形にする。大文字小文字・空白・記号・日本語を除き、
+// 訓令式とヘボン式 (syu と shu など) と長音の書き方 (saishuu、saishu、saishū) をそろえる。
+export function normalizeRomaji(s: string): string {
+  return s
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '') // ō などの長音符を外す
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/shi/g, 'si').replace(/chi/g, 'ti').replace(/tsu/g, 'tu').replace(/fu/g, 'hu').replace(/ji/g, 'zi')
+    .replace(/sh/g, 'sy').replace(/ch/g, 'ty').replace(/j/g, 'zy')
+    .replace(/ou/g, 'o').replace(/oh/g, 'o').replace(/uu/g, 'u').replace(/oo/g, 'o')
+    .replace(/ii/g, 'i').replace(/aa/g, 'a').replace(/ee/g, 'e');
+}
+
+function bigrams(s: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < s.length - 1; i++) out.push(s.slice(i, i + 2));
+  return out;
+}
+
+// 探している曲名 target と、LRCLIB の曲名 candidate がどれだけ近いかを 0〜1 で返す。
+// candidate が target を含むときは 1 にする
+// (YOASOBI - Yoru ni Kakeru のように、曲名の前後に別の文字が付いた登録があるため)。
+export function romajiSimilarity(target: string, candidate: string): number {
+  const x = normalizeRomaji(target);
+  const y = normalizeRomaji(candidate);
+  if (!x || !y) return 0;
+  if (y.includes(x)) return 1;
+  const bx = bigrams(x);
+  const by = bigrams(y);
+  if (bx.length === 0 || by.length === 0) return 0;
+  const rest = [...by];
+  let common = 0;
+  for (const g of bx) {
+    const i = rest.indexOf(g);
+    if (i >= 0) {
+      common++;
+      rest.splice(i, 1);
+    }
+  }
+  return (2 * common) / (bx.length + by.length);
 }

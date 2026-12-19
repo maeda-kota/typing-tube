@@ -1,8 +1,10 @@
 // 歌詞の漢字をひらがなに変換する。kuromoji のブラウザ向けビルドと辞書を必要になったときだけ読み込む。
+import type { ReadToken } from './romanize';
 
 interface Token {
   surface_form: string;
   reading?: string;
+  pos?: string;
 }
 interface Tokenizer {
   tokenize(text: string): Token[];
@@ -56,4 +58,15 @@ export async function toHiragana(text: string): Promise<string> {
       return kataToHira(t.surface_form);
     })
     .join('');
+}
+
+// 語に分けて、それぞれの読みをひらがなで返す。曲名をローマ字にするときに使う。
+// 読みがない語 (英字や辞書にないカタカナ語) は表記をそのまま使う
+export async function readTokens(text: string): Promise<ReadToken[]> {
+  const tokenizer = await getTokenizer();
+  return tokenizer.tokenize(text).map((t) => ({
+    surface: t.surface_form,
+    kana: kataToHira(t.reading && t.reading !== '*' ? t.reading : t.surface_form),
+    pos: t.pos,
+  }));
 }

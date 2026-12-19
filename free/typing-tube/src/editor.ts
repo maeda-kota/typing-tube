@@ -3,7 +3,7 @@ import { cloudEnabled, shareChart } from './cloud';
 import { formatTime, h } from './dom';
 import { toHiragana } from './kana';
 import { parseLrc } from './lrc';
-import { searchLrclib, type LrclibTrack } from './lrclib';
+import { searchLrclib, searchLrclibByArtist, searchLrclibByRomaji, type LrclibTrack } from './lrclib';
 import { newId, saveChart } from './storage';
 import { applyRules, mergeShortLines, removeParensFromLines, shiftLines, type ImportRules } from './transform';
 import type { Chart, ChartLine } from './types';
@@ -185,13 +185,29 @@ export function showEditor(root: HTMLElement, original: Chart | null, onExit: ()
     try {
       // アーティスト名は、入力欄の値のあと曲リストの別表記も順に試す
       const artists = [artistInput.value.trim(), ...(hint?.artists ?? [])].filter((a, i, xs) => xs.indexOf(a) === i);
+      const track = trackInput.value.trim();
       let list: LrclibTrack[] = [];
       for (const artist of artists) {
-        list = await searchLrclib(trackInput.value.trim(), artist);
+        list = await searchLrclib(track, artist);
         if (list.length > 0) break;
       }
-      if (list.length === 0) return setStatus('同期歌詞のある曲が見つかりませんでした。LRC の貼り付けも使えます');
-      setStatus(`${list.length} 件見つかりました。使う曲を選んでください`);
+      let found = `${list.length} 件見つかりました。使う曲を選んでください`;
+      // 日本語の曲名で見つからなければ、曲名をローマ字にして英字のアーティスト名で探す
+      if (list.length === 0) {
+        setStatus('見つからなかったので、ローマ字の曲名で検索しています...');
+        const romaji = await searchLrclibByRomaji(track, artists);
+        if (romaji && romaji.tracks.length > 0) {
+          list = romaji.tracks;
+          found = `ローマ字の曲名 (${romaji.romaji}) に近い曲が ${list.length} 件見つかりました。近い順に並べています`;
+        }
+      }
+      // それでもなければ、英語の曲名で登録されているかもしれないので、アーティストの曲を一覧にする
+      if (list.length === 0) {
+        list = await searchLrclibByArtist(artists);
+        if (list.length > 0) found = `曲名が近い曲はありませんでした。英字のアーティスト名で見つかった ${list.length} 件を表示します。英語の曲名で登録されていればこの中にあります`;
+      }
+      if (list.length === 0) return setStatus('同期歌詞のある曲が見つかりませんでした。英語やローマ字の曲名を入れて検索し直すか、LRC の貼り付けを使ってください');
+      setStatus(found);
       results.replaceChildren(...list.map((t: LrclibTrack) =>
         h('li', {}, h('button', {
           onclick: () => {
