@@ -39,8 +39,13 @@ describe('normalizeRomaji と romajiSimilarity', () => {
     expect(romajiSimilarity('kaibutsu', '怪物 (Kaibutsu)')).toBe(1);
   });
   it('連濁のような小さな違いは近いとみなし、別の曲は遠いとみなす', () => {
-    expect(romajiSimilarity('doku hana', 'Dokubana')).toBeGreaterThanOrEqual(0.6);
-    expect(romajiSimilarity('yoru ni kakeru', 'Gunjou')).toBeLessThan(0.6);
+    expect(romajiSimilarity('doku hana', 'Dokubana')).toBeGreaterThanOrEqual(0.65);
+    expect(romajiSimilarity('yoru ni kakeru', 'Gunjou')).toBeLessThan(0.65);
+  });
+  it('カタカナ語のローマ字と英語のつづりの違いは、子音の並びで近いとみなす', () => {
+    expect(romajiSimilarity('sutorippaa ni eikou o', 'Stripper Ni Eikou Wo')).toBeGreaterThanOrEqual(0.65);
+    expect(romajiSimilarity('toumei booi', 'Toumei Girl (透明ガール)')).toBeLessThan(0.65);
+    expect(romajiSimilarity('koi no mae nara e', 'Koi no sarigiwa')).toBeLessThan(0.65);
   });
   it('日本語だけの曲名は 0 にする', () => {
     expect(romajiSimilarity('kaibutsu', '怪物')).toBe(0);

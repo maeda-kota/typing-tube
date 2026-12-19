@@ -118,7 +118,7 @@ export function normalizeRomaji(s: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
     .replace(/shi/g, 'si').replace(/chi/g, 'ti').replace(/tsu/g, 'tu').replace(/fu/g, 'hu').replace(/ji/g, 'zi')
-    .replace(/sh/g, 'sy').replace(/ch/g, 'ty').replace(/j/g, 'zy')
+    .replace(/sh/g, 'sy').replace(/ch/g, 'ty').replace(/j/g, 'zy').replace(/wo/g, 'o')
     .replace(/ou/g, 'o').replace(/oh/g, 'o').replace(/uu/g, 'u').replace(/oo/g, 'o')
     .replace(/ii/g, 'i').replace(/aa/g, 'a').replace(/ee/g, 'e');
 }
@@ -129,14 +129,8 @@ function bigrams(s: string): string[] {
   return out;
 }
 
-// 探している曲名 target と、LRCLIB の曲名 candidate がどれだけ近いかを 0〜1 で返す。
-// candidate が target を含むときは 1 にする
-// (YOASOBI - Yoru ni Kakeru のように、曲名の前後に別の文字が付いた登録があるため)。
-export function romajiSimilarity(target: string, candidate: string): number {
-  const x = normalizeRomaji(target);
-  const y = normalizeRomaji(candidate);
-  if (!x || !y) return 0;
-  if (y.includes(x)) return 1;
+// 2文字ずつの並びがどれだけ共通するか (Dice 係数)
+function dice(x: string, y: string): number {
   const bx = bigrams(x);
   const by = bigrams(y);
   if (bx.length === 0 || by.length === 0) return 0;
@@ -150,4 +144,25 @@ export function romajiSimilarity(target: string, candidate: string): number {
     }
   }
   return (2 * common) / (bx.length + by.length);
+}
+
+// 母音を除き、続く同じ子音を1つにした形。カタカナ語のローマ字と英語のつづりは
+// 母音で大きく違う (sutorippaa と stripper) ので、子音の並びでも比べる
+function consonants(normalized: string): string {
+  return normalized.replace(/[aiueo]/g, '').replace(/(.)\1+/g, '$1');
+}
+
+// 探している曲名 target と、LRCLIB の曲名 candidate がどれだけ近いかを 0〜1 で返す。
+// candidate が target を含むときは 1 にする
+// (YOASOBI - Yoru ni Kakeru のように、曲名の前後に別の文字が付いた登録があるため)。
+export function romajiSimilarity(target: string, candidate: string): number {
+  const x = normalizeRomaji(target);
+  const y = normalizeRomaji(candidate);
+  if (!x || !y) return 0;
+  if (y.includes(x)) return 1;
+  const cx = consonants(x);
+  const cy = consonants(y);
+  // 子音が少ないと別の曲とも並びが重なりやすいので、4文字以上のときだけ使い、少し低めに数える
+  const byConsonants = cx.length >= 4 && cy.length >= 4 ? 0.95 * dice(cx, cy) : 0;
+  return Math.max(dice(x, y), byConsonants);
 }
